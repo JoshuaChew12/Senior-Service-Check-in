@@ -367,6 +367,10 @@ Checked-in:
 📊 Dashboard
 </button>
 
+<button onclick="showQualification()">
+  Qualification Check
+</button>
+
 <br>
 
 <button onclick="logout()">
@@ -434,6 +438,56 @@ onkeypress="if(event.key==='Enter')manualCheck()"
 <button onclick="goHome()">
 ⬅️ Back
 </button>
+
+</div>
+
+<!-- Qualification Check Page -->
+<div id="qualificationPage" style="display:none;">
+
+  <h2>Qualification Check</h2>
+  <p>Check your attendance and qualification status.</p>
+
+  <button onclick="openQualificationScan()">
+    Scan QR Code
+  </button>
+
+  <button onclick="showQualificationManual()">
+    Manual Input
+  </button>
+
+  <div id="qualificationScanner"
+       style="width:100%; margin-top:20px;">
+  </div>
+
+  <div id="qualificationManual"
+       style="display:none; margin-top:20px;">
+
+    <input
+      id="qualificationIdInput"
+      type="text"
+      placeholder="Enter your ID"
+    >
+
+    <button onclick="qualificationManualCheck()">
+      Check
+    </button>
+
+  </div>
+
+  <div id="qualificationResult"
+       style="display:none; margin-top:20px;">
+
+    <div id="qualificationResultContent"></div>
+
+    <button onclick="resetQualification()">
+      Check Another ID
+    </button>
+
+  </div>
+
+  <button onclick="closeQualification()">
+    Back to Home
+  </button>
 
 </div>
 
@@ -1359,23 +1413,19 @@ function showLoading() {
 
 function hideAll() {
 
-  document.getElementById("loginPage")
-    .style.display = "none";
+  document.getElementById("loginPage").style.display = "none";
 
-  document.getElementById("home")
-    .style.display = "none";
+  document.getElementById("home").style.display = "none";
 
-  document.getElementById("scanPage")
-    .style.display = "none";
+  document.getElementById("scanPage").style.display = "none";
 
-  document.getElementById("manualPage")
-    .style.display = "none";
+  document.getElementById("manualPage").style.display = "none";
 
-  document.getElementById("dashboardPage")
-    .style.display = "none";
-  
-  document.getElementById("resultPage")
-    .style.display = "none";
+  document.getElementById("dashboardPage").style.display = "none";
+
+  document.getElementById("qualificationPage").style.display = "none";
+
+  document.getElementById("resultPage").style.display = "none";
 
 }
 
@@ -1455,6 +1505,178 @@ function smartWarmup(type = "smart") {
     Date.now().toString()
   );
 
+}
+
+// =====================================
+// QUALIFICATION CHECK
+// =====================================
+let qualificationScanner = null;
+let qualificationBusy = false;
+
+// Open Qualification Page
+function showQualification() {
+  hideAll();
+  document.getElementById("qualificationPage").style.display = "block";
+  resetQualification();
+}
+
+// Open Manual Input
+function showQualificationManual() {
+  stopQualificationScanner();
+  document.getElementById("qualificationScanner").style.display = "none";
+  document.getElementById("qualificationManual").style.display = "block";
+}
+
+// Open QR Scanner
+async function openQualificationScan() {
+
+  stopQualificationScanner();
+  document.getElementById("qualificationManual").style.display = "none";
+  document.getElementById("qualificationScanner").style.display = "block";
+
+  try {
+    qualificationScanner = new Html5Qrcode("qualificationScanner");
+    await qualificationScanner.start(
+      { facingMode: "environment" },
+      {
+        fps: 10,
+        qrbox: 250
+      },
+      async function(text) {
+        if (qualificationBusy) return;
+        qualificationBusy = true;
+        stopQualificationScanner();
+        await qualificationCheck(text);
+      }
+    );
+
+  } catch (err) {
+    alert("Unable to start camera: " + err);
+  }
+}
+
+// Stop Qualification Scanner
+function stopQualificationScanner() {
+
+  if (qualificationScanner) {
+    qualificationScanner.stop()
+      .then(() => {
+        qualificationScanner.clear();
+        qualificationScanner = null;
+      })
+      .catch(() => {
+        qualificationScanner = null;
+      });
+  }
+}
+
+// Manual Check
+function qualificationManualCheck() {
+
+  const id = document
+    .getElementById("qualificationIdInput")
+    .value.trim();
+  if (!id) {
+    alert("Please enter your ID.");
+    return;
+  }
+
+  qualificationCheck(id);
+}
+
+// Query Qualification API
+async function qualificationCheck(id) {
+
+  try {
+    const url =
+      API_URL +
+      "?action=qualification&id=" +
+      encodeURIComponent(id);
+
+    const response = await fetch(url);
+    const data = await response.json();
+    displayQualificationResult(data);
+  } catch (err) {
+    displayQualificationResult({
+      success: false,
+      type: "server_error",
+      message: "Unable to connect to server."
+    });
+  }
+}
+
+// Display Result
+function displayQualificationResult(data) {
+
+  const resultBox =
+    document.getElementById("qualificationResult");
+  const content =
+    document.getElementById("qualificationResultContent");
+  document.getElementById("qualificationScanner").style.display = "none";
+  document.getElementById("qualificationManual").style.display = "none";
+  resultBox.style.display = "block";
+
+  if (!data.success) {
+    content.innerHTML = `
+      <h3>Query Failed</h3>
+      <p>${data.message || "Participant Not Found"}</p>
+    `;
+    return;
+  }
+
+  const status = data.qualificationStatus || "Not Available";
+  const statusColor =
+    status.toLowerCase() === "qualified"
+      ? "#16a34a"
+      : "#dc2626";
+
+  content.innerHTML = `
+    <h3>Qualification Result</h3>
+
+    <p>
+      <strong>Chinese Name:</strong>
+      ${data.chineseName || "-"}
+    </p>
+
+    <p>
+      <strong>English Name:</strong>
+      ${data.englishName || "-"}
+    </p>
+
+    <p>
+      <strong>ID:</strong>
+      ${data.id || "-"}
+    </p>
+
+    <hr>
+
+    <h3>Attendance Count</h3>
+    <h1>${data.attendanceCount ?? "-"}</h1>
+
+    <h3>Qualification Status</h3>
+
+    <h2 style="color:${statusColor};">
+      ${status}
+    </h2>
+  `;
+}
+
+// Reset Query
+function resetQualification() {
+
+  stopQualificationScanner();
+  qualificationBusy = false;
+  document.getElementById("qualificationResult").style.display = "none";
+  document.getElementById("qualificationManual").style.display = "none";
+  document.getElementById("qualificationScanner").style.display = "none";
+  document.getElementById("qualificationIdInput").value = "";
+}
+
+// Back to Home
+function closeQualification() {
+  stopQualificationScanner();
+  qualificationBusy = false;
+  goHome();
 }
 
 </script>
