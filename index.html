@@ -441,56 +441,6 @@ onkeypress="if(event.key==='Enter')manualCheck()"
 
 </div>
 
-<!-- Qualification Check Page -->
-<div id="qualificationPage" style="display:none;">
-
-  <h2>Qualification Check</h2>
-  <p>Check your attendance and qualification status.</p>
-
-  <button onclick="openQualificationScan()">
-    Scan QR Code
-  </button>
-
-  <button onclick="showQualificationManual()">
-    Manual Input
-  </button>
-
-  <div id="qualificationScanner"
-       style="width:100%; margin-top:20px;">
-  </div>
-
-  <div id="qualificationManual"
-       style="display:none; margin-top:20px;">
-
-    <input
-      id="qualificationIdInput"
-      type="text"
-      placeholder="Enter your ID"
-    >
-
-    <button onclick="qualificationManualCheck()">
-      Check
-    </button>
-
-  </div>
-
-  <div id="qualificationResult"
-       style="display:none; margin-top:20px;">
-
-    <div id="qualificationResultContent"></div>
-
-    <button onclick="resetQualification()">
-      Check Another ID
-    </button>
-
-  </div>
-
-  <button onclick="closeQualification()">
-    Back to Home
-  </button>
-
-</div>
-
 <!-- ===================================== -->
 <!-- RESULT -->
 <!-- ===================================== -->
@@ -549,6 +499,7 @@ db.ref("count").on("value", snap => {
 let scanner = null;
 let scannerStarted = false;
 let currentMode = "";
+let currentAction = "checkin";
 let scanCooldown = false;
 let idleTimer = null;
 
@@ -1145,7 +1096,11 @@ async function onScanSuccess(text) {
 
   await scanner.pause(true);
 
-  callAPI(text);
+ if (currentAction === "qualification") {
+   qualificationCheck(text);
+ } else {
+   callAPI(text);
+ }
 
 }
 
@@ -1156,9 +1111,7 @@ async function onScanSuccess(text) {
 function openManual() {
 
   currentMode = "manual";
-
   hideAll();
-
   document.getElementById("manualPage")
     .style.display = "block";
 
@@ -1166,7 +1119,10 @@ function openManual() {
     document.getElementById("idInput");
 
   input.value = "";
-
+  input.placeholder =
+    currentAction === "qualification"
+      ? "Enter ID"
+      : "Enter ID";
   input.focus();
 
 }
@@ -1177,10 +1133,12 @@ function manualCheck() {
     document.getElementById("idInput")
       .value
       .trim();
-
   if (!id) return;
-
-  callAPI(id);
+  if (currentAction === "qualification") {
+    qualificationCheck(id);
+  } else {
+    callAPI(id);
+  }
 
 }
 
@@ -1200,6 +1158,83 @@ function handleResult(data) {
   page.style.display = "block";
 
   let html = "";
+
+// =====================================
+// QUALIFICATION RESULT
+// =====================================
+if (currentAction === "qualification") {
+
+  if (data.success && data.type === "qualification") {
+
+    const status =
+      data.qualificationStatus || "Not Available";
+    const isQualified =
+      status.toLowerCase() === "qualified";
+
+    page.className = isQualified
+      ? "success"
+      : "duplicate";
+
+    html = `
+
+      <div style="
+        font-size:50px;
+        font-weight:bold;
+      ">
+        ${data.chineseName || ""}
+      </div>
+
+      <div style="font-size:30px;">
+        ${data.englishName || ""}
+      </div>
+
+      <br>
+
+      <div style="font-size:22px;">
+        Attendance Count
+      </div>
+
+      <div style="
+        font-size:60px;
+        font-weight:bold;
+      ">
+        ${data.attendanceCount ?? "-"}
+      </div>
+
+      <br>
+
+      <div style="font-size:22px;">
+        Qualification Status
+      </div>
+
+      <div style="
+        font-size:36px;
+        font-weight:bold;
+        color:${isQualified ? "green" : "#856404"};
+      ">
+        ${status}
+      </div>
+
+    `;
+
+  } else {
+
+    page.className = "error";
+
+    html = `
+      <div style="font-size:50px;color:red;">
+        ${data.message || "Participant Not Found"}
+      </div>
+    `;
+
+  }
+
+  document.getElementById("resultContent")
+    .innerHTML = html;
+
+  return;
+
+}
 
   // =====================================
   // SUCCESS
@@ -1423,8 +1458,6 @@ function hideAll() {
 
   document.getElementById("dashboardPage").style.display = "none";
 
-  document.getElementById("qualificationPage").style.display = "none";
-
   document.getElementById("resultPage").style.display = "none";
 
 }
@@ -1507,176 +1540,48 @@ function smartWarmup(type = "smart") {
 
 }
 
-// =====================================
-// QUALIFICATION CHECK
-// =====================================
-let qualificationScanner = null;
-let qualificationBusy = false;
-
 // Open Qualification Page
 function showQualification() {
-  hideAll();
-  document.getElementById("qualificationPage").style.display = "block";
-  resetQualification();
-}
-
-// Open Manual Input
-function showQualificationManual() {
-  stopQualificationScanner();
-  document.getElementById("qualificationScanner").style.display = "none";
-  document.getElementById("qualificationManual").style.display = "block";
-}
-
-// Open QR Scanner
-async function openQualificationScan() {
-
-  stopQualificationScanner();
-  document.getElementById("qualificationManual").style.display = "none";
-  document.getElementById("qualificationScanner").style.display = "block";
-
-  try {
-    qualificationScanner = new Html5Qrcode("qualificationScanner");
-    await qualificationScanner.start(
-      { facingMode: "environment" },
-      {
-        fps: 10,
-        qrbox: 250
-      },
-      async function(text) {
-        if (qualificationBusy) return;
-        qualificationBusy = true;
-        stopQualificationScanner();
-        await qualificationCheck(text);
-      }
-    );
-
-  } catch (err) {
-    alert("Unable to start camera: " + err);
-  }
-}
-
-// Stop Qualification Scanner
-function stopQualificationScanner() {
-
-  if (qualificationScanner) {
-    qualificationScanner.stop()
-      .then(() => {
-        qualificationScanner.clear();
-        qualificationScanner = null;
-      })
-      .catch(() => {
-        qualificationScanner = null;
-      });
-  }
-}
-
-// Manual Check
-function qualificationManualCheck() {
-
-  const id = document
-    .getElementById("qualificationIdInput")
-    .value.trim();
-  if (!id) {
-    alert("Please enter your ID.");
-    return;
-  }
-
-  qualificationCheck(id);
+  currentAction = "qualification";
+  openScan();
 }
 
 // Query Qualification API
 async function qualificationCheck(id) {
 
+  showLoading();
+  const controller = new AbortController();
+  const timeout = setTimeout(() => {
+    controller.abort();
+  }, 20000);
+
   try {
+
     const url =
       API_URL +
       "?action=qualification&id=" +
       encodeURIComponent(id);
 
-    const response = await fetch(url);
-    const data = await response.json();
-    displayQualificationResult(data);
-  } catch (err) {
-    displayQualificationResult({
-      success: false,
-      type: "server_error",
-      message: "Unable to connect to server."
+    const response = await fetch(url, {
+      signal: controller.signal,
+      cache: "no-store",
+      keepalive: true
     });
-  }
-}
 
-// Display Result
-function displayQualificationResult(data) {
+    const data = await response.json();
+    handleResult(data);
 
-  const resultBox =
-    document.getElementById("qualificationResult");
-  const content =
-    document.getElementById("qualificationResultContent");
-  document.getElementById("qualificationScanner").style.display = "none";
-  document.getElementById("qualificationManual").style.display = "none";
-  resultBox.style.display = "block";
+  } catch (err) {
 
-  if (!data.success) {
-    content.innerHTML = `
-      <h3>Query Failed</h3>
-      <p>${data.message || "Participant Not Found"}</p>
-    `;
-    return;
+    handleResult({
+      type: "error",
+      message: "Network error / timeout"
+    });
+
+  } finally {
+    clearTimeout(timeout);
   }
 
-  const status = data.qualificationStatus || "Not Available";
-  const statusColor =
-    status.toLowerCase() === "qualified"
-      ? "#16a34a"
-      : "#dc2626";
-
-  content.innerHTML = `
-    <h3>Qualification Result</h3>
-
-    <p>
-      <strong>Chinese Name:</strong>
-      ${data.chineseName || "-"}
-    </p>
-
-    <p>
-      <strong>English Name:</strong>
-      ${data.englishName || "-"}
-    </p>
-
-    <p>
-      <strong>ID:</strong>
-      ${data.id || "-"}
-    </p>
-
-    <hr>
-
-    <h3>Attendance Count</h3>
-    <h1>${data.attendanceCount ?? "-"}</h1>
-
-    <h3>Qualification Status</h3>
-
-    <h2 style="color:${statusColor};">
-      ${status}
-    </h2>
-  `;
-}
-
-// Reset Query
-function resetQualification() {
-
-  stopQualificationScanner();
-  qualificationBusy = false;
-  document.getElementById("qualificationResult").style.display = "none";
-  document.getElementById("qualificationManual").style.display = "none";
-  document.getElementById("qualificationScanner").style.display = "none";
-  document.getElementById("qualificationIdInput").value = "";
-}
-
-// Back to Home
-function closeQualification() {
-  stopQualificationScanner();
-  qualificationBusy = false;
-  goHome();
 }
 
 </script>
