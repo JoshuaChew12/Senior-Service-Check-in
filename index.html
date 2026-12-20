@@ -1401,33 +1401,52 @@ if (currentAction === "qualification") {
 // =====================================
 async function nextAction() {
 
-  // QUALIFICATION MODE
+  // Qualification Check 模式
   if (currentAction === "qualification") {
-    showQualification();
-    return;
 
-  }
+    // 如果之前使用 Scan，就返回 Scan
+    if (currentMode === "scan") {
 
-  // ORIGINAL CHECK-IN MODE
-  if (currentMode === "scan") {
+      hideAll();
 
-    hideAll();
-    document.getElementById("scanPage")
-      .style.display = "block";
-    scanCooldown = false;
+      document.getElementById("scanPage")
+        .style.display = "flex";
 
-    if (scanner) {
-      await scanner.resume();
+      scanCooldown = false;
+
+      if (scanner && scannerStarted) {
+        try {
+          await scanner.resume();
+        } catch(e){}
+      }
+
+      return;
     }
 
-    return;
+    // 如果之前使用 Manual，就返回 Manual
+    if (currentMode === "manual") {
+      openManual();
+      return;
+    }
 
   }
 
-  openManual();
+  // 普通 Check-in 保留原本逻辑
+  if (currentMode === "scan") {
+    scanCooldown = false;
+    if (scanner && scannerStarted) {
+      try {
+        await scanner.resume();
+      } catch(e){}
+    }
+
+  } else {
+
+    openManual();
+
+  }
 
 }
-
 // =====================================
 // HOME
 // =====================================
@@ -1435,20 +1454,33 @@ async function nextAction() {
 async function goHome() {
 
   hideAll();
+  scanCooldown = false;
 
+  // Qualification Check 模式：返回 Qualification Check 页面
+  if (currentAction === "qualification") {
+
+    document.getElementById("qualificationPage")
+      .style.display = "block";
+
+    if (scanner && scannerStarted) {
+      try {
+        await scanner.pause(true);
+      } catch(e){}
+    }
+
+    return;
+  }
+
+  // 普通签到模式：返回 Home
   currentAction = "checkin";
 
   document.getElementById("home")
     .style.display = "block";
 
-  scanCooldown = false;
-
   if (scanner && scannerStarted) {
-
     try {
       await scanner.pause(true);
     } catch(e){}
-
   }
 
 }
