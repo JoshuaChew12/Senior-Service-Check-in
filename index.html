@@ -246,6 +246,21 @@ input:focus{
     0 1px 0px rgba(255, 255, 255, 0.8) inset;
 }
 
+#qualificationMethodPage{
+  background: rgba(255, 255, 255, 0.45);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-radius: 20px;
+  padding: 25px 20px;
+  max-width: 360px;
+  margin: 20px auto;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 25px 50px -12px rgba(15, 23, 42, 0.18),
+    0 1px 0px rgba(255, 255, 255, 0.8) inset;
+}
+
 </style>
 
 </head>
@@ -456,10 +471,32 @@ onkeypress="if(event.key==='Enter')manualCheck()"
 
 </div>
 
-<!-- QUALIFICATION MENU -->
+
+<!-- QUALIFICATION MODE PAGE -->
 <div id="qualificationPage" style="display:none;">
 
   <h3>Qualification Check</h3>
+
+  <button onclick="selectQualificationMode('checkonly')">
+    🔍 Qualification Check Only
+  </button>
+
+  <button onclick="selectQualificationMode('checkin')">
+    ✅ Qualification Check + Check-in
+  </button>
+
+  <br>
+
+  <button onclick="goMainHome()">
+    ⬅️ Back
+  </button>
+
+</div>
+
+<!-- QUALIFICATION METHOD PAGE -->
+<div id="qualificationMethodPage" style="display:none;">
+
+  <h3 id="qualificationModeTitle">Qualification Check</h3>
 
   <button onclick="openScan()">
     📷 Scan QR
@@ -471,7 +508,7 @@ onkeypress="if(event.key==='Enter')manualCheck()"
 
   <br>
 
-  <button onclick="goMainHome()">
+  <button onclick="goQualificationMenu()">
     ⬅️ Back
   </button>
 
@@ -536,6 +573,7 @@ let scanner = null;
 let scannerStarted = false;
 let currentMode = "";
 let currentAction = "checkin";
+let qualificationMode = "";
 let scanCooldown = false;
 let idleTimer = null;
 
@@ -1195,21 +1233,80 @@ function handleResult(data) {
 
   let html = "";
 
+
 // =====================================
 // QUALIFICATION RESULT
 // =====================================
+
 if (currentAction === "qualification") {
 
   if (data.success && data.type === "qualification") {
 
     const status =
       data.qualificationStatus || "Not Available";
+
     const isQualified =
       status.toLowerCase() === "qualified";
+
+    const checkIn = data.checkIn;
 
     page.className = isQualified
       ? "success"
       : "duplicate";
+
+    let checkInHTML = "";
+
+    // Only show check-in result in Check-in mode
+    if (qualificationMode === "checkin" && checkIn) {
+
+      if (checkIn.type === "success") {
+
+        checkInHTML = `
+          <br>
+          <div style="
+            font-size:24px;
+            font-weight:bold;
+            color:green;
+          ">
+            ✅ Check-in Successful
+          </div>
+          <div style="font-size:18px;">
+            ${checkIn.time || ""}
+          </div>
+        `;
+
+      } else if (checkIn.type === "duplicate") {
+
+        checkInHTML = `
+          <br>
+          <div style="
+            font-size:24px;
+            font-weight:bold;
+            color:#856404;
+          ">
+            ⚠️ Already Checked-in
+          </div>
+        `;
+
+      } else {
+
+        checkInHTML = `
+          <br>
+          <div style="
+            font-size:20px;
+            font-weight:bold;
+            color:red;
+          ">
+            Check-in Failed
+          </div>
+          <div>
+            ${checkIn.message || "Please try again"}
+          </div>
+        `;
+
+      }
+
+    }
 
     html = `
 
@@ -1222,6 +1319,16 @@ if (currentAction === "qualification") {
 
       <div style="font-size:30px;">
         ${data.englishName || ""}
+      </div>
+
+      <br>
+
+      <div style="font-size:18px;">
+        Member ID
+      </div>
+
+      <div style="font-size:24px;font-weight:bold;">
+        ${data.id || ""}
       </div>
 
       <br>
@@ -1250,6 +1357,8 @@ if (currentAction === "qualification") {
       ">
         ${status}
       </div>
+
+      ${checkInHTML}
 
     `;
 
@@ -1456,20 +1565,19 @@ async function goHome() {
   hideAll();
   scanCooldown = false;
 
-  // Qualification Check 模式：返回 Qualification Check 页面
   if (currentAction === "qualification") {
 
-    document.getElementById("qualificationPage")
-      .style.display = "block";
+  document.getElementById("qualificationMethodPage")
+    .style.display = "block";
 
-    if (scanner && scannerStarted) {
-      try {
-        await scanner.pause(true);
-      } catch(e){}
-    }
-
-    return;
+  if (scanner && scannerStarted) {
+    try {
+      await scanner.pause(true);
+    } catch(e){}
   }
+
+  return;
+}
 
   // 普通签到模式：返回 Home
   currentAction = "checkin";
@@ -1530,6 +1638,8 @@ function hideAll() {
   document.getElementById("dashboardPage").style.display = "none";
 
   document.getElementById("qualificationPage").style.display = "none";
+
+  document.getElementById("qualificationMethodPage").style.display = "none";
   
   document.getElementById("resultPage").style.display = "none";
 
@@ -1613,19 +1723,71 @@ function smartWarmup(type = "smart") {
 
 }
 
-// Open Qualification Page
+// =====================================
+// QUALIFICATION CHECK
+// =====================================
+
+// Open Qualification Mode Page
 function showQualification() {
+
   currentAction = "qualification";
+  qualificationMode = "";
+
   hideAll();
+
   document.getElementById("qualificationPage")
     .style.display = "block";
+
+}
+
+// Select Qualification Mode
+function selectQualificationMode(mode) {
+
+  if (!["checkonly", "checkin"].includes(mode)) {
+    return;
+  }
+
+  currentAction = "qualification";
+  qualificationMode = mode;
+
+  hideAll();
+
+  document.getElementById("qualificationModeTitle")
+    .innerText =
+    mode === "checkin"
+      ? "Qualification Check + Check-in"
+      : "Qualification Check Only";
+
+  document.getElementById("qualificationMethodPage")
+    .style.display = "block";
+
+}
+
+// Back to Qualification Mode Page
+async function goQualificationMenu() {
+
+  hideAll();
+
+  if (scanner && scannerStarted) {
+    try {
+      await scanner.pause(true);
+    } catch(e) {}
+  }
+
+  scanCooldown = false;
+
+  document.getElementById("qualificationPage")
+    .style.display = "block";
+
 }
 
 // Query Qualification API
 async function qualificationCheck(id) {
 
   showLoading();
+
   const controller = new AbortController();
+
   const timeout = setTimeout(() => {
     controller.abort();
   }, 20000);
@@ -1634,8 +1796,9 @@ async function qualificationCheck(id) {
 
     const url =
       API_URL +
-      "?action=qualification&id=" +
-      encodeURIComponent(id);
+      "?action=qualification" +
+      "&id=" + encodeURIComponent(id) +
+      "&mode=" + encodeURIComponent(qualificationMode || "checkonly");
 
     const response = await fetch(url, {
       signal: controller.signal,
@@ -1644,6 +1807,7 @@ async function qualificationCheck(id) {
     });
 
     const data = await response.json();
+
     handleResult(data);
 
   } catch (err) {
@@ -1654,14 +1818,19 @@ async function qualificationCheck(id) {
     });
 
   } finally {
+
     clearTimeout(timeout);
+
   }
 
 }
 
+// Back to Main Home
 async function goMainHome() {
   currentAction = "checkin";
+  qualificationMode = "";
   await goHome();
+
 }
 
 </script>
